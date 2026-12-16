@@ -12,5 +12,8 @@ interface InspectionRecordDao {
 
     @Query("SELECT * FROM inspection_records ORDER BY recordedAt DESC, id DESC")
     fun observeAll(): Flow<List<InspectionRecord>>
+     //加上按id查询
+    @Query("SELECT * FROM inspection_records WHERE id = :id")
+    suspend fun getById(id: Long): InspectionRecord?
 }
 

@@ -37,12 +37,13 @@ class InspectionController(private val scope: CoroutineScope) {
         if (!retry) requestKey = UUID.randomUUID().toString()
         state = InspectionUiState(LoadPhase.LOADING)
         job = scope.launch {
+
+            //这里有替换（一）
             try {
-                // 这里我们绕过网络报错，直接伪造一个离线的演示任务，保证你能点“记录已巡检”
-                val tasks = listOf(
-                    InspectionTask(id = "OFFLINE_DEMO", deviceName = "离线演示仪器", location = "离线演示教室", status = "待巡检")
-                )
+                val tasks = loadInspectionTasks(room, scenario, requestKey)
                 state = InspectionUiState(LoadPhase.SUCCESS, tasks)
+
+
                 Log.i("InspectionLab", "APPLY_RESULT $room ${tasks.size}")
             } catch (e: CancellationException) {
                 Log.i("InspectionLab", "REQUEST_CANCELLED $room")

@@ -10,6 +10,9 @@ data class InspectionRecord(
     val deviceName: String,
     val location: String,
     val inspectorName: String,
+    //这里新增了两个
+    val note: String = "",
+    val photoPaths: String = "",
     val recordedAt: Long = System.currentTimeMillis(),
 )
 

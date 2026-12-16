@@ -5,9 +5,14 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [InspectionRecord::class], version = 1, exportSchema = false)
+@Database(
+    entities = [InspectionRecord::class, TrackPoint::class],
+    version = 3,
+    exportSchema = false
+)
 abstract class InspectionDatabase : RoomDatabase() {
     abstract fun recordDao(): InspectionRecordDao
+    abstract fun trackDao(): TrackDao
 
     companion object {
         private var instance: InspectionDatabase? = null
@@ -18,7 +23,9 @@ abstract class InspectionDatabase : RoomDatabase() {
                 context.applicationContext,
                 InspectionDatabase::class.java,
                 "inspection.db",
-            ).build().also { instance = it }
+            )
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build()
+                .also { instance = it }
     }
 }
-

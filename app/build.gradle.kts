@@ -21,6 +21,7 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.room:room-runtime:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

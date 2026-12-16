@@ -15,7 +15,7 @@ private const val STUDENT_SUFFIX = "4019"
 private const val CHECK_CODE = "2026"
 
 @Composable
-fun InspectionHome(onEnter: () -> Unit, onHistory: () -> Unit = {}) {
+fun InspectionHome(onEnter: () -> Unit, onHistory: () -> Unit = {}, onTrack: () -> Unit = {}) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("校园巡检", style = MaterialTheme.typography.headlineMedium)
@@ -25,8 +25,10 @@ fun InspectionHome(onEnter: () -> Unit, onHistory: () -> Unit = {}) {
             OutlinedButton(onClick = onHistory, modifier = Modifier.testTag("openHistory")) {
                 Text("本机巡检历史")
             }
+
             Button(onClick = onEnter, modifier = Modifier.testTag("enter")) { Text("进入任务页") }
-        }
+            OutlinedButton(onClick = onTrack) { Text("定位轨迹") }
+             }
     }
 }
 
@@ -45,11 +47,24 @@ fun InspectionScreen(
     val loading = state.phase == LoadPhase.LOADING
     var pendingOnly by remember { mutableStateOf(false) }
    //新增
+    var selectedTask by remember { mutableStateOf<InspectionTask?>(null) }
     var customDevice by remember { mutableStateOf("示波器") }
     var customLocation by remember { mutableStateOf("A301") }
 
 
     Surface(Modifier.fillMaxSize()) {
+        val taskForForm = selectedTask
+        if (taskForForm != null) {
+            InspectionFormScreen(
+                task = taskForForm,
+                onCancel = { selectedTask = null },
+                onSave = { note, photoPaths ->
+                    recordTask?.invoke(taskForForm, note, photoPaths)
+                    selectedTask = null
+                },
+            )
+            return@Surface
+        }
         Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -129,8 +144,8 @@ fun InspectionScreen(
                         items(visibleTasks, key = { it.id }) { task ->
                             InspectionTaskCard(
                                 task = task,
-                                onRecord = recordTask?.let { save ->
-                                    { save(task.copy(deviceName = customDevice, location = customLocation)) }
+                                onRecord = {
+                                    selectedTask = task
                                 }
                             )
                         }
