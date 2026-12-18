@@ -26,6 +26,10 @@ import com.google.android.gms.location.Priority
 import kotlinx.coroutines.launch
 import kotlin.math.max
 
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 @Composable
 fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
     val context = LocalContext.current
@@ -109,6 +113,47 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
         )
     }
 
+    fun exportGpx() {
+        val pointsToExport = savedPoints.ifEmpty {
+            points.map {
+                TrackPoint(
+                    sessionId = 1,
+                    latitude = it.first,
+                    longitude = it.second
+                )
+            }
+        }
+        if (pointsToExport.isEmpty()) {
+            message = "暂无可导出的轨迹点"
+            return
+        }
+        scope.launch {
+            try {
+                val dir = context.getExternalFilesDir(null) ?: context.filesDir
+                val file = File(dir, "inspection_track_${System.currentTimeMillis()}.gpx")
+                val gpx = buildString {
+                    appendLine("""<?xml version="1.0" encoding="UTF-8"?>""")
+                    appendLine("""<gpx version="1.1" creator="CampusInspection">""")
+                    appendLine("  <trk>")
+                    appendLine("    <name>Campus Inspection Track</name>")
+                    appendLine("    <trkseg>")
+                    pointsToExport.forEach { p ->
+                        appendLine(
+                            """      <trkpt lat="${p.latitude}" lon="${p.longitude}"></trkpt>"""
+                        )
+                    }
+                    appendLine("    </trkseg>")
+                    appendLine("  </trk>")
+                    appendLine("</gpx>")
+                }
+                file.writeText(gpx)
+                message = "GPX 已导出：${file.absolutePath}"
+            } catch (e: Exception) {
+                message = "导出失败：${e.message ?: e.javaClass.simpleName}"
+            }
+        }
+    }
+
     val currentDisplay = if (points.size >= 2) points else listOf(
         39.9000 to 116.4000,
         39.9005 to 116.4008,
@@ -137,6 +182,7 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { clearSaved() }) { Text("清空已保存") }
+                OutlinedButton(onClick = { exportGpx() }) { Text("导出 GPX") }
                 Text("已保存点数：${savedPoints.size}")
             }
 
