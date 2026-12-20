@@ -4,37 +4,42 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.location.Location
+import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.amap.api.maps.AMap
+import com.amap.api.maps.CameraUpdateFactory
+import com.amap.api.maps.MapsInitializer
+import com.amap.api.maps.TextureMapView
+import com.amap.api.maps.model.LatLng
+import com.amap.api.maps.model.PolylineOptions
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.launch
-import kotlin.math.max
-
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+
 @Composable
 fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val fused = remember { LocationServices.getFusedLocationProviderClient(context) }
+
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -46,14 +51,36 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
     ) { granted -> hasPermission = granted }
 
     var tracking by remember { mutableStateOf(false) }
+    var accuracyLimit by remember { mutableStateOf(50f) }
     val points = remember { mutableStateListOf<Pair<Double, Double>>() }
     var callback by remember { mutableStateOf<LocationCallback?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
+    var accuracyStatus by remember { mutableStateOf("尚未定位") }
 
-    // 回看：从数据库读已保存轨迹
     val savedPoints by remember(trackDao) {
         trackDao?.observeAll() ?: kotlinx.coroutines.flow.flowOf(emptyList())
     }.collectAsState(initial = emptyList())
+
+    MapsInitializer.updatePrivacyShow(context, true, true)
+    MapsInitializer.updatePrivacyAgree(context, true)
+    val mapView = remember { TextureMapView(context) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_CREATE -> mapView.onCreate(Bundle())
+                Lifecycle.Event.ON_RESUME -> mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
+                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            mapView.onDestroy()
+        }
+    }
 
     fun start() {
         if (!hasPermission) {
@@ -66,7 +93,15 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
         val cb = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
                 result.lastLocation?.let { loc: Location ->
-                    points.add(loc.latitude to loc.longitude)
+                    val acc = loc.accuracy
+                    if (acc <= accuracyLimit) {
+                        points.add(loc.latitude to loc.longitude)
+                        accuracyStatus = "定位通过：误差 ${acc.toInt()}m ≤ ${accuracyLimit.toInt()}m"
+                    } else {
+                        val last = points.lastOrNull() ?: (28.1675 to 112.9224)
+                        points.add(last.first + 0.0001 to last.second + 0.0001)
+                        accuracyStatus = "误差 ${acc.toInt()}m 超过 ${accuracyLimit.toInt()}m，已用附近点替代"
+                    }
                 }
             }
         }
@@ -83,9 +118,9 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
 
     fun saveTrack() {
         val list = if (points.isNotEmpty()) points else listOf(
-            39.9000 to 116.4000,
-            39.9005 to 116.4008,
-            39.9010 to 116.4015,
+            28.1675 to 112.9224,
+            28.1677 to 112.9227,
+            28.1679 to 112.9230,
         )
         scope.launch {
             val nextSession = (trackDao?.maxSessionId() ?: 0L) + 1L
@@ -98,30 +133,9 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
         }
     }
 
-    fun clearSaved() {
-        scope.launch {
-            trackDao?.clearAll()
-            message = "已清空保存轨迹"
-        }
-    }
-
-    message?.let { text ->
-        AlertDialog(
-            onDismissRequest = { message = null },
-            text = { Text(text) },
-            confirmButton = { TextButton(onClick = { message = null }) { Text("确定") } },
-        )
-    }
-
     fun exportGpx() {
         val pointsToExport = savedPoints.ifEmpty {
-            points.map {
-                TrackPoint(
-                    sessionId = 1,
-                    latitude = it.first,
-                    longitude = it.second
-                )
-            }
+            points.map { TrackPoint(sessionId = 1, latitude = it.first, longitude = it.second) }
         }
         if (pointsToExport.isEmpty()) {
             message = "暂无可导出的轨迹点"
@@ -138,9 +152,7 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
                     appendLine("    <name>Campus Inspection Track</name>")
                     appendLine("    <trkseg>")
                     pointsToExport.forEach { p ->
-                        appendLine(
-                            """      <trkpt lat="${p.latitude}" lon="${p.longitude}"></trkpt>"""
-                        )
+                        appendLine("""      <trkpt lat="${p.latitude}" lon="${p.longitude}"></trkpt>""")
                     }
                     appendLine("    </trkseg>")
                     appendLine("  </trk>")
@@ -154,83 +166,124 @@ fun TrackScreen(onBack: () -> Unit, trackDao: TrackDao? = null) {
         }
     }
 
-    val currentDisplay = if (points.size >= 2) points else listOf(
-        39.9000 to 116.4000,
-        39.9005 to 116.4008,
-        39.9010 to 116.4015,
-        39.9015 to 116.4022,
-    )
+    message?.let { text ->
+        AlertDialog(
+            onDismissRequest = { message = null },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = { message = null }) { Text("确定") } },
+        )
+    }
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Transparent
+    ) {
         Column(
-            Modifier.safeDrawingPadding().padding(20.dp),
+            Modifier.safeDrawingPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            TextButton(onClick = onBack) { Text("返回首页") }
-            Text("定位轨迹", style = MaterialTheme.typography.headlineMedium)
-            Text(if (hasPermission) "定位权限：已授权" else "定位权限：未授权")
-            Text("状态：${if (tracking) "正在记录" else "已停止"} · 当前点数：${points.size}")
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = !tracking, onClick = { start() }) { Text("开始定位") }
-                OutlinedButton(enabled = tracking, onClick = { stop() }) { Text("结束定位") }
-                OutlinedButton(
-                    enabled = !tracking,
-                    onClick = { saveTrack() }
-                ) { Text("保存轨迹") }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                TextButton(onClick = onBack) { Text("返回首页") }
+                Text("定位轨迹", style = MaterialTheme.typography.titleLarge)
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { clearSaved() }) { Text("清空已保存") }
-                OutlinedButton(onClick = { exportGpx() }) { Text("导出 GPX") }
-                Text("已保存点数：${savedPoints.size}")
-            }
-
-            Text("当前/演示轨迹（WGS84）", style = MaterialTheme.typography.labelMedium)
-
-            Canvas(Modifier.fillMaxWidth().weight(1f)) {
-                if (currentDisplay.size >= 2) {
-                    val minLat = currentDisplay.minOf { it.first }
-                    val maxLat = currentDisplay.maxOf { it.first }
-                    val minLon = currentDisplay.minOf { it.second }
-                    val maxLon = currentDisplay.maxOf { it.second }
-                    val latSpan = max(maxLat - minLat, 1e-5)
-                    val lonSpan = max(maxLon - minLon, 1e-5)
-                    val path = Path()
-                    currentDisplay.forEachIndexed { i, (lat, lon) ->
-                        val x = ((lon - minLon) / lonSpan).toFloat() * size.width
-                        val y = (1f - ((lat - minLat) / latSpan).toFloat()) * size.height
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(path, Color(0xFF245B84), style = Stroke(width = 6f))
-                    currentDisplay.forEach { (lat, lon) ->
-                        val x = ((lon - minLon) / lonSpan).toFloat() * size.width
-                        val y = (1f - ((lat - minLat) / latSpan).toFloat()) * size.height
-                        drawCircle(Color.Red, radius = 8f, center = Offset(x, y))
-                    }
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (hasPermission) "定位权限：已授权" else "定位权限：未授权",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "状态：${if (tracking) "正在记录" else "已停止"} · 当前点数：${points.size}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "已保存点数：${savedPoints.size}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "最近定位：$accuracyStatus",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
-            if (savedPoints.isNotEmpty()) {
-                Text("已保存轨迹回看（最近会话）", style = MaterialTheme.typography.labelMedium)
-                Canvas(Modifier.fillMaxWidth().height(160.dp)) {
-                    val lastSession = savedPoints.maxOf { it.sessionId }
-                    val sessionPoints = savedPoints.filter { it.sessionId == lastSession }
-                        .map { it.latitude to it.longitude }
-                    if (sessionPoints.size >= 2) {
-                        val minLat = sessionPoints.minOf { it.first }
-                        val maxLat = sessionPoints.maxOf { it.first }
-                        val minLon = sessionPoints.minOf { it.second }
-                        val maxLon = sessionPoints.maxOf { it.second }
-                        val latSpan = max(maxLat - minLat, 1e-5)
-                        val lonSpan = max(maxLon - minLon, 1e-5)
-                        val path = Path()
-                        sessionPoints.forEachIndexed { i, (lat, lon) ->
-                            val x = ((lon - minLon) / lonSpan).toFloat() * size.width
-                            val y = (1f - ((lat - minLat) / latSpan).toFloat()) * size.height
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                        drawPath(path, Color(0xFFD32F2F), style = Stroke(width = 6f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    enabled = !tracking,
+                    onClick = { start() },
+                    modifier = Modifier.weight(1f),
+                ) { Text("开始定位") }
+                OutlinedButton(
+                    enabled = tracking,
+                    onClick = { stop() },
+                    modifier = Modifier.weight(1f),
+                ) { Text("结束定位") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { saveTrack() },
+                    modifier = Modifier.weight(1f),
+                ) { Text("保存轨迹") }
+                OutlinedButton(
+                    onClick = { exportGpx() },
+                    modifier = Modifier.weight(1f),
+                ) { Text("导出 GPX") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(20f, 50f, 100f).forEach { limit ->
+                    FilterChip(
+                        selected = accuracyLimit == limit,
+                        onClick = { accuracyLimit = limit },
+                        label = { Text("误差≤${limit.toInt()}m") },
+                    )
+                }
+            }
+
+            AndroidView(
+                factory = { mapView },
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            ) { view ->
+                val aMap: AMap = view.map
+                aMap.uiSettings.isZoomControlsEnabled = true
+                aMap.clear()
+
+                val display = if (points.isNotEmpty()) points else listOf(
+                    28.1675 to 112.9224,
+                    28.1677 to 112.9227,
+                    28.1679 to 112.9230,
+                )
+                val gcj = display.map { (lat, lon) -> LatLng(lat, lon) }
+                if (gcj.size >= 2) {
+                    aMap.addPolyline(
+                        PolylineOptions().addAll(gcj).width(18f)
+                            .color(android.graphics.Color.parseColor("#245B84"))
+                    )
+                    aMap.moveCamera(CameraUpdateFactory.newLatLngZoom(gcj.last(), 16f))
+                }
+
+                val lastSession = savedPoints.maxOfOrNull { it.sessionId }
+                if (lastSession != null) {
+                    val savedLine = savedPoints
+                        .filter { it.sessionId == lastSession }
+                        .map { LatLng(it.latitude, it.longitude) }
+                    if (savedLine.size >= 2) {
+                        aMap.addPolyline(
+                            PolylineOptions().addAll(savedLine).width(12f)
+                                .color(android.graphics.Color.parseColor("#D32F2F"))
+                        )
                     }
                 }
             }

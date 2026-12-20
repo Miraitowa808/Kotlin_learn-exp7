@@ -13,6 +13,10 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a"))
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -21,6 +25,9 @@ android {
     buildFeatures { compose = true }
 }
 dependencies {
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("com.amap.api:3dmap:latest.integration")
     implementation("com.google.android.gms:play-services-location:21.3.0")
     implementation("androidx.room:room-runtime:2.7.0")
     ksp("androidx.room:room-compiler:2.7.0")
@@ -40,4 +47,3 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
-

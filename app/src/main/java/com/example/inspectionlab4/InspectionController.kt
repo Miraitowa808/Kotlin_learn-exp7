@@ -55,7 +55,12 @@ class InspectionController(private val scope: CoroutineScope) {
             }
         }
     }
-
+    fun markCompleted(taskId: String) {
+        val updated = state.tasks.map {
+            if (it.id == taskId) it.copy(status = "已完成") else it
+        }
+        state = state.copy(tasks = updated)
+    }
     fun cancel() {
         job?.cancel()
         state = InspectionUiState(message = "请求已取消，可以重新加载")

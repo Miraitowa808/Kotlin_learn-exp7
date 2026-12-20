@@ -1,15 +1,21 @@
 package com.example.inspectionlab4
 
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -17,30 +23,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 
-
-@Composable
-fun LocalPhoto(path: String, size: Int = 96) {
-    val bitmap = remember(path) {
-        runCatching {
-            BitmapFactory.decodeFile(File(path).absolutePath)?.asImageBitmap()
-        }.getOrNull()
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = "巡检照片",
-            modifier = Modifier.size(size.dp),
-            contentScale = ContentScale.Crop,
-        )
-    } else {
-        Text("图片加载失败", style = MaterialTheme.typography.bodySmall)
-    }
-}
 @Composable
 fun InspectionFormScreen(
     task: InspectionTask,
@@ -71,21 +54,40 @@ fun InspectionFormScreen(
         }
     }
 
-    Surface(Modifier.fillMaxSize()) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.Transparent
+    ) {
         Column(
-            Modifier.safeDrawingPadding().padding(20.dp),
+            Modifier.safeDrawingPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("巡检表单", style = MaterialTheme.typography.headlineSmall)
-            Text("设备：${task.deviceName}")
-            Text("位置：${task.location} · ${task.id}")
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("巡检表单", style = MaterialTheme.typography.headlineSmall)
+                TextButton(onClick = onCancel) { Text("取消") }
+            }
+
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                ),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("设备：${task.deviceName}", style = MaterialTheme.typography.titleMedium)
+                    Text("位置：${task.location} · ${task.id}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
 
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
                 label = { Text("巡检备注") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3,
+                modifier = Modifier.fillMaxWidth().height(120.dp),
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,6 +101,7 @@ fun InspectionFormScreen(
                         )
                         takePicture.launch(uri)
                     },
+                    modifier = Modifier.weight(1f),
                 ) { Text("拍照") }
 
                 OutlinedButton(
@@ -108,26 +111,50 @@ fun InspectionFormScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
+                    modifier = Modifier.weight(1f),
                 ) { Text("从相册选图") }
             }
 
-            Text("已选照片：${photoPaths.size}/3")
+            Text("已选照片：${photoPaths.size}/3", style = MaterialTheme.typography.bodyMedium)
 
             if (photoPaths.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(photoPaths) { path ->
-                        Text(path.substringAfterLast('/'), style = MaterialTheme.typography.bodySmall)
+                        LocalPhoto(path = path, size = 72)
                     }
                 }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onCancel) { Text("取消") }
-                Button(onClick = { onSave(note, photoPaths.joinToString("|")) }) {
-                    Text("保存巡检")
-                }
+                OutlinedButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f),
+                ) { Text("取消") }
+                Button(
+                    onClick = { onSave(note, photoPaths.joinToString("|")) },
+                    modifier = Modifier.weight(1f),
+                ) { Text("保存巡检") }
             }
         }
+    }
+}
+
+@Composable
+fun LocalPhoto(path: String, size: Int = 96) {
+    val bitmap = remember(path) {
+        runCatching {
+            BitmapFactory.decodeFile(File(path).absolutePath)?.asImageBitmap()
+        }.getOrNull()
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = "巡检照片",
+            modifier = Modifier.size(size.dp),
+            contentScale = ContentScale.Crop,
+        )
+    } else {
+        Text("图片加载失败", style = MaterialTheme.typography.bodySmall)
     }
 }
 

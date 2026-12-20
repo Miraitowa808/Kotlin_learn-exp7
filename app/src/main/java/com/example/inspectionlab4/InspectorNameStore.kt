@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 
 private val Context.inspectionSettings by preferencesDataStore(name = "inspection_settings")
 private val INSPECTOR_NAME_KEY = stringPreferencesKey("inspector_name")
+private val ROLE_KEY = stringPreferencesKey("inspector_role")
 
 object InspectorNameStore {
     fun observe(context: Context): Flow<String> =
@@ -19,6 +20,17 @@ object InspectorNameStore {
     suspend fun save(context: Context, name: String) {
         context.inspectionSettings.edit { preferences ->
             preferences[INSPECTOR_NAME_KEY] = name.trim()
+        }
+    }
+
+    fun observeRole(context: Context): Flow<String> =
+        context.inspectionSettings.data.map { preferences ->
+            preferences[ROLE_KEY] ?: "巡检员"
+        }
+
+    suspend fun saveRole(context: Context, role: String) {
+        context.inspectionSettings.edit { preferences ->
+            preferences[ROLE_KEY] = role
         }
     }
 }
